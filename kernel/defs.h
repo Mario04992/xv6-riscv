@@ -79,6 +79,9 @@ void            panic(char*) __attribute__((noreturn));
 void            printkinit(void);
 
 // proc.c
+int             kgetprocs(uint64);
+int             kgetpriority(void);
+int             ksetpriority(int);
 int             cpuid(void);
 void            kexit(int);
 int             kfork(void);

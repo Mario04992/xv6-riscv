@@ -1,0 +1,52 @@
+/bin/sh: 1: bc: not found
+/bin/sh: 1: [: Illegal number:
+qemu-system-riscv64 -machine virt -bios none -kernel kernel/kernel -m 128M -smp 1 -nographic -global virtio-mmio.force-legacy=false -drive file=fs.img,if=none,format=raw,id=x0 -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0
+
+xv6 kernel is booting
+
+init: starting sh
+$ setpriority 49
+setpriority 49
+$ pexec 0 matmul &; pexec 20 matmul &
+pexec 0 matmul &; pexec 20 matmul &
+$ sleep 3
+sleep 3
+$ ps
+ps
+pid	state	size	age	priority	cputime	ppid	name
+1	sleeping	16384	-	0	0	0	init
+2	sleeping	20480	-	49	0	1	sh
+7	runnable	12013568	0	20	15	6	matmul
+6	sleeping	16384	-	20	0	1	pexec
+5	sleeping	16384	-	0	1	1	pexec
+8	runnable	16384	14	0	0	5	pexec
+10	running	16384	-	49	0	2	ps
+$ Time: 91 ticks
+Time: 147 ticks
+
+
+$ setpriority 0
+setpriority 0
+$ pexec 50 ps
+pexec 50 ps
+pexec: priority must be 0..49
+$ pexec abc ps
+pexec abc ps
+pexec: priority must be 0..49
+$ pexec 10 no_such_command
+pexec 10 no_such_command
+pexec: exec no_such_command failed
+$ setpriority -1
+setpriority -1
+Usage: setpriority <0..49>
+$ getpriority
+getpriority
+0
+$ time matmul
+time matmul
+Time: 74 ticks
+elapsed time: 75 ticks, cpu time: 74 ticks, 98% CPU
+$ time1 sleep 10
+time1 sleep 10
+elapsed time: 10 ticks
+$ xQEMU: Terminated

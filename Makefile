@@ -130,6 +130,10 @@ mkfs/mkfs: mkfs/mkfs.c $K/fs.h $K/param.h
 .PRECIOUS: %.o
 
 UPROGS=\
+	$U/_ps\
+	$U/_pexec\
+	$U/_prioritytest\
+	$U/_schedtest\
 	$U/_uptime\
 	$U/_time1\
 	$U/_time\
@@ -177,6 +181,10 @@ QEMUGDB = $(shell if $(QEMU) -help | grep -q '^-gdb'; \
 	else echo "-s -p $(GDBPORT)"; fi)
 ifndef CPUS
 CPUS := 1
+endif
+
+ifneq ($(CPUS),1)
+$(error PA2 requires CPUS=1; its scheduler assumes a single CPU)
 endif
 
 QEMUOPTS = -machine virt -bios none -kernel $K/kernel -m 128M -smp $(CPUS) -nographic

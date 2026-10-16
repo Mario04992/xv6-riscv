@@ -12,3 +12,22 @@
 #define FSSIZE      2000              // size of file system in blocks
 #define MAXPATH     128               // maximum file path name
 #define USERSTACK   1                 // user stack pages
+
+// PA2: compile-time scheduling policy. Run this assignment with CPUS=1.
+#define SCHED_RR       0
+#define SCHED_PRIORITY 1
+#define SCHED_POLICY   SCHED_PRIORITY
+#define SCHED_AGING    1
+#define MAXPRIORITY    49
+#define MAXEFFPRIORITY 99
+#define AGING_TICKS    1  // Waiting this many ticks adds one priority point.
+
+#if SCHED_POLICY != SCHED_RR && SCHED_POLICY != SCHED_PRIORITY
+#error "Unknown SCHED_POLICY"
+#endif
+#if SCHED_AGING != 0 && SCHED_AGING != 1
+#error "SCHED_AGING must be 0 or 1"
+#endif
+#if AGING_TICKS < 1
+#error "AGING_TICKS must be positive"
+#endif

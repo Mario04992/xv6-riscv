@@ -1,0 +1,132 @@
+/bin/sh: 1: bc: not found
+/bin/sh: 1: [: Illegal number:
+qemu-system-riscv64 -machine virt -bios none -kernel kernel/kernel -m 128M -smp 1 -nographic -global virtio-mmio.force-legacy=false -drive file=fs.img,if=none,format=raw,id=x0 -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0
+
+xv6 kernel is booting
+
+init: starting sh
+$ ps
+ps
+pid	state	size	age	priority	cputime	ppid	name
+1	sleeping	16384	-	0	0	0	init
+2	sleeping	20480	-	0	0	1	sh
+3	running	16384	-	0	0	2	ps
+$ prioritytest
+prioritytest
+PASS range 0..49 and invalid values leave priority unchanged
+PASS invalid getprocs buffers
+PASS fork inheritance and exec preservation (17)
+PASS getprocs self record, parent PID, and init priority
+PASS sleeping snapshot, independent priorities, and wait2 status
+prioritytest: ALL PASS
+$ pexec 12 ps
+pexec 12 ps
+pid	state	size	age	priority	cputime	ppid	name
+1	sleeping	16384	-	0	0	0	init
+2	sleeping	20480	-	0	0	1	sh
+7	sleeping	16384	-	12	1	2	pexec
+8	running	16384	-	12	0	7	ps
+$ getpriority
+getpriority
+0
+$ setpriority 30
+setpriority 30
+$ getpriority
+getpriority
+30
+$ ps
+ps
+pid	state	size	age	priority	cputime	ppid	name
+1	sleeping	16384	-	0	0	0	init
+2	sleeping	20480	-	30	0	1	sh
+9	running	16384	-	30	0	2	ps
+$ setpriority 50
+setpriority 50
+Usage: setpriority <0..49>
+$ getpriority
+getpriority
+30
+$ setpriority 0
+setpriority 0
+$ time sleep 10
+time sleep 10
+elapsed time: 10 ticks, cpu time: 0 ticks, 0% CPU
+$ schedtest order
+schedtest order
+policy=RR aging=0 workload=order
+completion_order job priority response turnaround cpu (ticks)
+1 0 0 0 10 3
+2 1 10 1 10 3
+3 2 20 2 10 3
+average response=1.0 turnaround=10.0 ticks
+schedtest: DONE
+$ schedtest order
+schedtest order
+policy=RR aging=0 workload=order
+completion_order job priority response turnaround cpu (ticks)
+1 0 0 0 9 3
+2 1 10 1 9 3
+3 2 20 2 9 3
+average response=1.0 turnaround=9.0 ticks
+schedtest: DONE
+$ schedtest order
+schedtest order
+policy=RR aging=0 workload=order
+completion_order job priority response turnaround cpu (ticks)
+1 0 0 0 9 3
+2 1 10 1 9 3
+3 2 20 2 9 3
+average response=1.0 turnaround=9.0 ticks
+schedtest: DONE
+$ schedtest equal
+schedtest equal
+policy=RR aging=0 workload=equal
+completion_order job priority response turnaround cpu (ticks)
+1 0 10 0 9 3
+2 1 10 1 9 3
+3 2 10 2 9 3
+average response=1.0 turnaround=9.0 ticks
+schedtest: DONE
+$ schedtest equal
+schedtest equal
+policy=RR aging=0 workload=equal
+completion_order job priority response turnaround cpu (ticks)
+1 0 10 0 9 3
+2 1 10 1 9 3
+3 2 10 2 9 3
+average response=1.0 turnaround=9.0 ticks
+schedtest: DONE
+$ schedtest equal
+schedtest equal
+policy=RR aging=0 workload=equal
+completion_order job priority response turnaround cpu (ticks)
+1 0 10 0 9 3
+2 1 10 1 9 3
+3 2 10 2 9 3
+average response=1.0 turnaround=9.0 ticks
+schedtest: DONE
+$ schedtest aging
+schedtest aging
+policy=RR aging=0 workload=aging
+completion_order job priority response turnaround cpu (ticks)
+1 0 0 0 6 3
+2 1 10 1 68 65
+average response=0.5 turnaround=37.0 ticks
+schedtest: DONE
+$ schedtest aging
+schedtest aging
+policy=RR aging=0 workload=aging
+completion_order job priority response turnaround cpu (ticks)
+1 0 0 0 6 3
+2 1 10 1 68 65
+average response=0.5 turnaround=37.0 ticks
+schedtest: DONE
+$ schedtest aging
+schedtest aging
+policy=RR aging=0 workload=aging
+completion_order job priority response turnaround cpu (ticks)
+1 0 0 0 6 3
+2 1 10 1 68 65
+average response=0.5 turnaround=37.0 ticks
+schedtest: DONE
+$ xQEMU: Terminated

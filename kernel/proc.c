@@ -126,6 +126,8 @@ found:
   p->pid = allocpid();
   p->state = USED;
   p->cputime = 0;
+  p->priority = 0;
+  p->readytime = 0;
 
   // Allocate a trapframe page.
   if ((p->trapframe = (struct trapframe *)kalloc()) == 0) {
@@ -227,6 +229,8 @@ userinit(void)
 
   p->cwd = namei("/");
 
+  p->readytime = ticks;
+
   p->state = RUNNABLE;
 
   release(&p->lock);
@@ -276,6 +280,7 @@ kfork(void)
     return -1;
   }
   np->sz = p->sz;
+  np->priority = p->priority; // A child inherits its parent's base priority.
 
   // copy saved user registers.
   *(np->trapframe) = *(p->trapframe);
@@ -300,6 +305,7 @@ kfork(void)
   release(&wait_lock);
 
   acquire(&np->lock);
+  np->readytime = ticks;
   np->state = RUNNABLE;
   release(&np->lock);
 
@@ -497,6 +503,9 @@ scheduler(void)
   struct cpu *c = mycpu();
 
   c->proc = 0;
+#if SCHED_POLICY == SCHED_PRIORITY
+  int last = NPROC - 1;
+#endif
   for (;;) {
     // The most recent process to run may have had interrupts
     // turned off; enable them to avoid a deadlock if all
@@ -507,6 +516,53 @@ scheduler(void)
     intr_off();
 
     int found = 0;
+#if SCHED_POLICY == SCHED_PRIORITY
+    // Interrupts are off. With the required single CPU, the table and ticks
+    // cannot change during selection. Do not acquire tickslock while holding
+    // a process lock: clockintr takes tickslock before wakeup takes p->lock.
+    struct proc *best = 0;
+    int bestpriority = -1;
+    uint bestage = 0;
+    uint now = ticks;
+    for (int i = 1; i <= NPROC; i++) {
+      p = &proc[(last + i) % NPROC];
+      acquire(&p->lock);
+      if (p->state == RUNNABLE) {
+        uint age = now - p->readytime;
+        int effective = p->priority;
+#if SCHED_AGING
+        uint bonus = age / AGING_TICKS;
+        if (bonus > (uint)(MAXEFFPRIORITY - effective))
+          effective = MAXEFFPRIORITY;
+        else
+          effective += bonus;
+#endif
+        // Prefer the longest wait on a tie; rotate equal-age ties by scanning
+        // after the last selected slot, avoiding table-order starvation.
+        if (effective > bestpriority ||
+            (effective == bestpriority && age > bestage)) {
+          best = p;
+          bestpriority = effective;
+          bestage = age;
+        }
+      }
+      release(&p->lock);
+    }
+    if (best != 0) {
+      p = best;
+      last = p - proc;
+      acquire(&p->lock);
+      if (p->state == RUNNABLE) {
+        p->state = RUNNING;
+        c->proc = p;
+        swtch(&c->context, &p->context);
+        mycpu()->intena = 0;
+        c->proc = 0;
+        found = 1;
+      }
+      release(&p->lock);
+    }
+#else
     for (p = proc; p < &proc[NPROC]; p++) {
       acquire(&p->lock);
       if (p->state == RUNNABLE) {
@@ -527,6 +583,7 @@ scheduler(void)
       }
       release(&p->lock);
     }
+#endif
     if (found == 0) {
       // nothing to run; stop running on this core until an interrupt.
       asm volatile("wfi");
@@ -567,6 +624,7 @@ yield(void)
 {
   struct proc *p = myproc();
   acquire(&p->lock);
+  p->readytime = ticks;
   p->state = RUNNABLE;
   sched();
   release(&p->lock);
@@ -653,6 +711,7 @@ wakeup(void *chan)
       // If this waiting process has gotten so far as to actually
       // go to sleep, also set it back to RUNNING.
       if (p->state == SLEEPING) {
+        p->readytime = ticks;
         p->state = RUNNABLE;
       }
     }
@@ -674,6 +733,7 @@ kkill(int pid)
       p->killed = 1;
       if (p->state == SLEEPING) {
         // Wake process from sleep().
+        p->readytime = ticks;
         p->state = RUNNABLE;
       }
       release(&p->lock);
@@ -763,4 +823,71 @@ procdump(void)
     printk("%d %s %s", p->pid, state, p->name);
     printk("\n");
   }
+}
+
+// The PA2 build enforces one CPU. Process locks disable interrupts, so reading
+// ticks under p->lock gives a stable timestamp without reversing lock order.
+int
+kgetpriority(void)
+{
+  struct proc *p = myproc();
+  acquire(&p->lock);
+  int priority = p->priority;
+  release(&p->lock);
+  return priority;
+}
+
+// Return 0 on success; invalid requests leave the priority unchanged.
+int
+ksetpriority(int priority)
+{
+  if (priority < 0 || priority > MAXPRIORITY)
+    return -1;
+  struct proc *p = myproc();
+  acquire(&p->lock);
+  p->priority = priority;
+  release(&p->lock);
+  return 0;
+}
+
+// Caller supplies room for NPROC records. Each row is a consistent snapshot,
+// but the whole array is not atomic: processes may run between row copies.
+int
+kgetprocs(uint64 addr)
+{
+  struct proc *caller = myproc();
+  uint64 bytes = NPROC * sizeof(struct pstat);
+  if (addr == 0 || addr > caller->sz || bytes > caller->sz - addr)
+    return -1;
+
+  int count = 0;
+  for (struct proc *p = proc; p < &proc[NPROC]; p++) {
+    struct pstat row;
+    int active = 0;
+    memset(&row, 0, sizeof(row));
+    // Same lock order as wait/exit; protects the parent pointer and PID.
+    acquire(&wait_lock);
+    acquire(&p->lock);
+    if (p->state != UNUSED && p->state != USED) {
+      row.pid = p->pid;
+      row.state = p->state;
+      row.size = p->sz;
+      row.ppid = p->parent ? p->parent->pid : 0;
+      safestrcpy(row.name, p->name, sizeof(row.name));
+      row.priority = p->priority;
+      row.readytime = p->readytime;
+      row.cputime = p->cputime;
+      active = 1;
+    }
+    release(&p->lock);
+    release(&wait_lock);
+    // User memory can require lazy allocation. Copy with no process locks.
+    if (active) {
+      if (copyout(caller->pagetable, caller->sz,
+                  addr + count * sizeof(row), (char *)&row, sizeof(row)) < 0)
+        return -1;
+      count++;
+    }
+  }
+  return count;
 }

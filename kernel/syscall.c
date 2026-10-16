@@ -107,7 +107,16 @@ extern uint64 sys_sync(void);
 
 // An array mapping syscall numbers from syscall.h
 // to the function that handles the system call.
+extern uint64 sys_getprocs(void);
+
+extern uint64 sys_getpriority(void);
+
+extern uint64 sys_setpriority(void);
+
 static uint64 (*syscalls[])(void) = {
+  [SYS_setpriority] = sys_setpriority,
+  [SYS_getpriority] = sys_getpriority,
+  [SYS_getprocs] = sys_getprocs,
   // clang-format off
   [SYS_fork]    = sys_fork,
   [SYS_exit]    = sys_exit,

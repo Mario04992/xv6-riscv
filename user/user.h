@@ -1,9 +1,13 @@
 #define SBRK_ERROR ((char *)-1)
 
 struct stat;
+struct pstat;
 struct rusage;
 
 // system calls
+int getprocs(struct pstat *); // Buffer must hold NPROC entries.
+int getpriority(void);
+int setpriority(int); // 0 on success; -1 outside 0..49.
 int fork(void);
 int exit(int) __attribute__((noreturn));
 int wait(int *);

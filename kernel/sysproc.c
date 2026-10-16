@@ -119,3 +119,25 @@ sys_wait2(void)
   argaddr(1, &usage);
   return kwait2(status, usage);
 }
+
+uint64
+sys_getprocs(void)
+{
+  uint64 addr;
+  argaddr(0, &addr);
+  return kgetprocs(addr);
+}
+
+uint64
+sys_getpriority(void)
+{
+  return kgetpriority();
+}
+
+uint64
+sys_setpriority(void)
+{
+  int priority;
+  argint(0, &priority);
+  return ksetpriority(priority);
+}

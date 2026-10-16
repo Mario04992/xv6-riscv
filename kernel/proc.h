@@ -1,3 +1,5 @@
+#include "pstat.h"
+
 // Saved registers for kernel context switches.
 struct context {
   uint64 ra;
@@ -76,7 +78,6 @@ struct trapframe {
   /* 280 */ uint64 t6;
 };
 
-enum procstate { UNUSED, USED, SLEEPING, RUNNABLE, RUNNING, ZOMBIE };
 
 // Per-process state
 struct proc {
@@ -87,6 +88,8 @@ struct proc {
   void *chan;           // If non-zero, sleeping on chan
   int killed;           // If non-zero, have been killed
   int xstate;           // Exit status to be returned to parent's wait
+  int priority;               // Base priority, 0..49 (larger is higher).
+  uint readytime;              // Tick of the most recent transition to RUNNABLE.
   uint cputime;                // Timer ticks charged to this process.
   int pid;              // Process ID
 

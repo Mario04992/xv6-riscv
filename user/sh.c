@@ -142,6 +142,48 @@ getcmd(char *buf, int nbuf)
   return 0;
 }
 
+// Only standalone builtins change the interactive shell itself. Syntax with
+// pipes, redirections, or background operators is deliberately rejected.
+int
+prioritycmd(char *cmd)
+{
+  char word[16];
+  int n = 0;
+  while (cmd[n] && cmd[n] != ' ' && cmd[n] != '\t' && cmd[n] != '\n') {
+    if (n == sizeof(word) - 1)
+      return 0;
+    word[n] = cmd[n];
+    n++;
+  }
+  word[n] = 0;
+  int get = strcmp(word, "getpriority") == 0;
+  if (!get && strcmp(word, "setpriority") != 0)
+    return 0;
+  char *arg = cmd + n;
+  while (*arg == ' ' || *arg == '\t')
+    arg++;
+  if (get) {
+    if (*arg != '\n' && *arg != 0)
+      fprintf(2, "Usage: getpriority\n");
+    else
+      printf("%d\n", getpriority());
+    return 1;
+  }
+  int value = 0;
+  int digits = 0;
+  while (*arg >= '0' && *arg <= '9') {
+    value = value * 10 + *arg++ - '0';
+    digits++;
+    if (value > 49)
+      break;
+  }
+  while (*arg == ' ' || *arg == '\t')
+    arg++;
+  if (!digits || (*arg != '\n' && *arg != 0) || setpriority(value) < 0)
+    fprintf(2, "Usage: setpriority <0..49>\n");
+  return 1;
+}
+
 int
 main(void)
 {
@@ -162,6 +204,8 @@ main(void)
     while (*cmd == ' ' || *cmd == '\t')
       cmd++;
     if (*cmd == '\n') // is a blank command
+      continue;
+    if (prioritycmd(cmd))
       continue;
     if (cmd[0] == 'c' && cmd[1] == 'd' && cmd[2] == ' ') {
       // Chdir must be called by the parent, not the child.
