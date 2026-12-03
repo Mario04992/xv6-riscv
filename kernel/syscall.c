@@ -112,9 +112,11 @@ extern uint64 sys_getprocs(void);
 extern uint64 sys_getpriority(void);
 
 extern uint64 sys_setpriority(void);
+extern uint64 sys_rename(void);
 
 static uint64 (*syscalls[])(void) = {
   [SYS_setpriority] = sys_setpriority,
+  [SYS_rename] = sys_rename,
   [SYS_getpriority] = sys_getpriority,
   [SYS_getprocs] = sys_getprocs,
   // clang-format off

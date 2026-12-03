@@ -13,10 +13,10 @@
 #define MAXPATH     128               // maximum file path name
 #define USERSTACK   1                 // user stack pages
 
-// PA2: compile-time scheduling policy. Run this assignment with CPUS=1.
+// PA5 uses the SMP-safe RR path; PA2 priority mode requires CPUS=1.
 #define SCHED_RR       0
 #define SCHED_PRIORITY 1
-#define SCHED_POLICY   SCHED_PRIORITY
+#define SCHED_POLICY   SCHED_RR
 #define SCHED_AGING    1
 #define MAXPRIORITY    49
 #define MAXEFFPRIORITY 99

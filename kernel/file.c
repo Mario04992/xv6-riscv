@@ -13,6 +13,18 @@
 #include "stat.h"
 #include "proc.h"
 
+// One sleeping gate serializes namespace mutations, truncation, and complete
+// regular-file writes. It is ALWAYS acquired before begin_op and any inode
+// lock. Readers, pipes and devices do not take it. This deliberately trades
+// write parallelism for a small, auditable lock graph (including large appends).
+static struct sleeplock mutation_gate;
+
+void fs_mutation_lock(void) { acquiresleep(&mutation_gate); }
+void fs_mutation_unlock(void) { releasesleep(&mutation_gate); }
+
+// Set to 0 ONLY to demonstrate the original chunk-interleaving problem.
+#define LARGE_APPEND_ATOMIC 1
+
 struct devsw devsw[NDEV];
 struct {
   struct spinlock lock;
@@ -23,6 +35,7 @@ void
 fileinit(void)
 {
   initlock(&ftable.lock, "ftable");
+  initsleeplock(&mutation_gate, "fs mutation");
 }
 
 // Allocate a file structure.
@@ -35,6 +48,7 @@ filealloc(void)
   for (f = ftable.file; f < ftable.file + NFILE; f++) {
     if (f->ref == 0) {
       f->ref = 1;
+      f->append = 0;
       release(&ftable.lock);
       return f;
     }
@@ -152,6 +166,9 @@ filewrite(struct file *f, uint64 addr, int n)
     // and 2 blocks of slop for non-aligned writes.
     int max = ((MAXOPBLOCKS - 1 - 1 - 2) / 2) * BSIZE;
     int i = 0;
+#if LARGE_APPEND_ATOMIC
+    fs_mutation_lock();
+#endif
     while (i < n) {
       int n1 = n - i;
       if (n1 > max)
@@ -159,6 +176,8 @@ filewrite(struct file *f, uint64 addr, int n)
 
       begin_op();
       ilock(f->ip);
+      if (f->append)
+        f->off = f->ip->size;
       if ((r = writei(f->ip, 1, addr + i, f->off, n1)) > 0)
         f->off += r;
       iunlock(f->ip);
@@ -171,6 +190,9 @@ filewrite(struct file *f, uint64 addr, int n)
       i += r;
     }
     ret = (i == n ? n : -1);
+#if LARGE_APPEND_ATOMIC
+    fs_mutation_unlock();
+#endif
   } else {
     panic("filewrite");
   }

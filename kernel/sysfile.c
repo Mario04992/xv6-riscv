@@ -120,8 +120,8 @@ sys_fstat(void)
 }
 
 // Create the path new as a link to the same inode as old.
-uint64
-sys_link(void)
+static uint64
+do_link(void)
 {
   char name[DIRSIZ], new[MAXPATH], old[MAXPATH];
   struct inode *dp, *ip;
@@ -198,8 +198,8 @@ isdirempty(struct inode *dp)
   return 1;
 }
 
-uint64
-sys_unlink(void)
+static uint64
+do_unlink(void)
 {
   struct inode *ip, *dp;
   struct dirent de;
@@ -325,8 +325,8 @@ fail:
   return 0;
 }
 
-uint64
-sys_open(void)
+static uint64
+do_open(void)
 {
   char path[MAXPATH];
   int fd, omode;
@@ -381,6 +381,7 @@ sys_open(void)
     f->off = 0;
   }
   f->ip = ip;
+  f->append = (omode & O_APPEND) != 0;
   f->readable = !(omode & O_WRONLY);
   f->writable = (omode & O_WRONLY) || (omode & O_RDWR);
 
@@ -394,8 +395,8 @@ sys_open(void)
   return fd;
 }
 
-uint64
-sys_mkdir(void)
+static uint64
+do_mkdir(void)
 {
   char path[MAXPATH];
   struct inode *ip;
@@ -410,8 +411,8 @@ sys_mkdir(void)
   return 0;
 }
 
-uint64
-sys_mknod(void)
+static uint64
+do_mknod(void)
 {
   struct inode *ip;
   char path[MAXPATH];
@@ -527,4 +528,239 @@ sys_pipe(void)
     return -1;
   }
   return 0;
+}
+
+// Enter before reserving log space; a waiting mutator owns no transaction.
+uint64
+sys_open(void)
+{
+  fs_mutation_lock();
+  uint64 result = do_open();
+  fs_mutation_unlock();
+  return result;
+}
+
+// Enter before reserving log space; a waiting mutator owns no transaction.
+uint64
+sys_link(void)
+{
+  fs_mutation_lock();
+  uint64 result = do_link();
+  fs_mutation_unlock();
+  return result;
+}
+
+// Enter before reserving log space; a waiting mutator owns no transaction.
+uint64
+sys_unlink(void)
+{
+  fs_mutation_lock();
+  uint64 result = do_unlink();
+  fs_mutation_unlock();
+  return result;
+}
+
+// Enter before reserving log space; a waiting mutator owns no transaction.
+uint64
+sys_mkdir(void)
+{
+  fs_mutation_lock();
+  uint64 result = do_mkdir();
+  fs_mutation_unlock();
+  return result;
+}
+
+// Enter before reserving log space; a waiting mutator owns no transaction.
+uint64
+sys_mknod(void)
+{
+  fs_mutation_lock();
+  uint64 result = do_mknod();
+  fs_mutation_unlock();
+  return result;
+}
+
+// Walk upward with exactly one inode lock at a time. mutation_gate keeps
+// all '..' links and directory membership stable throughout validation.
+static int
+below(struct inode *node, struct inode *ancestor)
+{
+  struct inode *p = idup(node);
+  for (;;) {
+    if (p == ancestor) {
+      iput(p);
+      return 1;
+    }
+    ilock(p);
+    if (p->type != T_DIR || p->nlink == 0) {
+      iunlockput(p);
+      return -1;
+    }
+    struct inode *up = dirlookup(p, "..", 0);
+    iunlock(p);
+    if (up == 0) {
+      iput(p);
+      return -1;
+    }
+    if (up == p) {
+      iput(up);
+      iput(p);
+      return 0;
+    }
+    iput(p);
+    p = up;
+  }
+}
+
+// Names, membership, and types cannot change under mutation_gate. Resolve
+// and validate before taking multiple locks; never perform a path walk while
+// holding them. Parents precede children. The two parents are ordered by
+// ancestry (ancestor first), or inode number when unrelated.
+uint64
+sys_rename(void)
+{
+  char old[MAXPATH], new[MAXPATH], oname[DIRSIZ], nname[DIRSIZ];
+  struct inode *op = 0, *np = 0, *ip = 0, *tp = 0, *first, *second;
+  uint oo = 0, no = 0;
+  int result = -1, isdir, targetdir = 0, parents_locked = 0;
+  int children_locked = 0, np_below_op;
+  struct dirent de;
+
+  if (argstr(0, old, MAXPATH) < 0 || argstr(1, new, MAXPATH) < 0)
+    return -1;
+  fs_mutation_lock();
+  begin_op();
+  op = nameiparent(old, oname);
+  np = nameiparent(new, nname);
+  if (!op || !np || op->dev != np->dev ||
+      namecmp(oname, ".") == 0 || namecmp(oname, "..") == 0 ||
+      namecmp(nname, ".") == 0 || namecmp(nname, "..") == 0)
+    goto out;
+
+  ilock(op);
+  if (op->nlink != 0)
+    ip = dirlookup(op, oname, &oo);
+  iunlock(op);
+  if (!ip)
+    goto out;
+  ilock(np);
+  int linked = np->nlink != 0;
+  if (linked)
+    tp = dirlookup(np, nname, &no);
+  iunlock(np);
+  if (!linked)
+    goto out;
+  if (ip == tp) {
+    result = 0;
+    goto out;
+  }
+  ilock(ip);
+  isdir = ip->type == T_DIR;
+  iunlock(ip);
+  if (tp) {
+    ilock(tp);
+    targetdir = tp->type == T_DIR;
+    int empty = !targetdir || isdirempty(tp);
+    iunlock(tp);
+    if (isdir != targetdir || !empty)
+      goto out;
+  }
+  // Also rules out ip == np, and ancestor-target cases before re-locking
+  // an inode already held as a parent.
+  if (isdir && below(np, ip) != 0)
+    goto out;
+  if (tp == op || tp == np || ip == op || ip == np)
+    goto out;
+  if (isdir && op != np && !targetdir) {
+    ilock(np);
+    int full = np->nlink >= NLINK_MAX;
+    iunlock(np);
+    if (full)
+      goto out;
+  }
+  np_below_op = below(np, op);
+  int op_below_np = below(op, np);
+  if (np_below_op < 0 || op_below_np < 0)
+    goto out;
+  first = op;
+  second = np;
+  if (op != np && (op_below_np || (!np_below_op && np->inum < op->inum))) {
+    first = np;
+    second = op;
+  }
+  ilock(first);
+  if (second != first)
+    ilock(second);
+  parents_locked = 1;
+  ilock(ip);
+  if (tp)
+    ilock(tp);
+  children_locked = 1;
+
+  // Within one directory, an unused name can reuse the original slot.
+  // No allocation is needed even if the disk/directory is otherwise full.
+  if (op == np && !tp) {
+    memset(&de, 0, sizeof(de));
+    de.inum = ip->inum;
+    strncpy(de.name, nname, DIRSIZ);
+    if (writei(op, 0, (uint64)&de, oo, sizeof(de)) != sizeof(de))
+      panic("rename same directory");
+    result = 0;
+    goto out;
+  }
+
+  // Only insertion may need allocation. Do it first. A failed dirlink
+  // leaves no visible entry; bmap rolls back a new unused indirect block.
+  if (!tp) {
+    if (dirlink(np, nname, ip->inum) < 0)
+      goto out;
+  } else {
+    memset(&de, 0, sizeof(de));
+    de.inum = ip->inum;
+    strncpy(de.name, nname, DIRSIZ);
+    // Existing directory slots require no allocation and use kernel memory.
+    if (writei(np, 0, (uint64)&de, no, sizeof(de)) != sizeof(de))
+      panic("rename target");
+  }
+  memset(&de, 0, sizeof(de));
+  if (writei(op, 0, (uint64)&de, oo, sizeof(de)) != sizeof(de))
+    panic("rename source");
+  if (isdir && op != np) {
+    de.inum = np->inum;
+    strncpy(de.name, "..", DIRSIZ);
+    if (writei(ip, 0, (uint64)&de, sizeof(de), sizeof(de)) != sizeof(de))
+      panic("rename dotdot");
+    op->nlink--;
+    iupdate(op);
+  }
+  // Apply the net delta once, including replacement, to avoid even a
+  // transient short overflow when the new parent is at NLINK_MAX.
+  if (isdir && (op != np || targetdir)) {
+    np->nlink += (op != np) - targetdir;
+    iupdate(np);
+  }
+  if (tp) {
+    tp->nlink--;
+    iupdate(tp);
+  }
+  result = 0;
+out:
+  if (children_locked) {
+    if (tp)
+      iunlock(tp);
+    iunlock(ip);
+  }
+  if (parents_locked) {
+    if (second != first)
+      iunlock(second);
+    iunlock(first);
+  }
+  // Reclaim the overwritten inode in THIS transaction, unless still open.
+  if (tp) iput(tp);
+  if (ip) iput(ip);
+  if (np) iput(np);
+  if (op) iput(op);
+  end_op();
+  fs_mutation_unlock();
+  return result;
 }

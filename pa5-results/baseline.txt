@@ -1,0 +1,13 @@
+
+xv6 kernel is booting
+
+hart 2 starting
+hart 1 starting
+init: starting sh
+$ appendtest
+appendtest
+large + large: FAIL (bytes=196608, A=12, B=12)
+large + small: FAIL (bytes=98496, A=12, B=0)
+large + ordinary writer: PASS (bytes=106496, A=12, B=0)
+appendtest: FAILED
+$ [Ctrl-A]xQEMU: Terminated

@@ -27,6 +27,8 @@ void            consputc(int);
 int             kexec(char*, char**);
 
 // file.c
+void            fs_mutation_lock(void);
+void            fs_mutation_unlock(void);
 struct file*    filealloc(void);
 void            fileclose(struct file*);
 struct file*    filedup(struct file*);
